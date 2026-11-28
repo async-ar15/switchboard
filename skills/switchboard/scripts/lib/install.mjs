@@ -206,7 +206,7 @@ export function cmdInstall(argv) {
   const only = o.agents ? o.agents.split(",").map((n) => (getAgent(n.trim()) || die(`unknown agent "${n}"`)).name) : null;
   const rows = allAgents().map((a) => detect(a, { auth: false }));
   const { want, targets } = plan(rows, only);
-  if (!want.length) die("no coding agents found on this machine (looked for Claude Code, Codex, Cursor, OpenCode). Install one, then rerun.");
+  if (!want.length) die("no coding agents found on this machine (looked for Claude Code, Codex, Cursor, OpenCode, Antigravity). Install one, then rerun.");
   const src = skillSource();
   const app = path.join(SB_HOME, "app");
   const shimDir = home(".local", "bin");

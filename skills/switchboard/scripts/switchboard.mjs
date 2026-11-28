@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Switchboard: let coding agents on one machine read each other's chats and
-// use each other as sub-agents. Claude Code, Codex, Cursor, and OpenCode.
+// use each other as sub-agents. Claude Code, Codex, Cursor, OpenCode, and Antigravity.
 //
-// Zero dependencies. Node 18+ (Node 22.13+ reads Cursor's and OpenCode's
-// databases without the sqlite3 command). State lives in ~/.switchboard
+// Zero dependencies. Node 18+ (Node 22.13+ reads Cursor's, OpenCode's and
+// Antigravity's databases without the sqlite3 command). State lives in ~/.switchboard
 // (override with SWITCHBOARD_HOME).
 
 import fs from "node:fs";
