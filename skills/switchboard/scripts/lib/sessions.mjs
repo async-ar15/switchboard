@@ -135,7 +135,14 @@ async function cmdSearch(argv) {
   const o = parseArgs(argv, { ...LIST_SPEC, here: "bool", regex: "bool" });
   const q = o._.join(" ").trim();
   if (!q) usage(`usage: ${CLI} sessions search "<text>" [--agent codex] [--here]`);
-  const re = o.regex ? new RegExp(q, "i") : null;
+  let re = null;
+  if (o.regex) {
+    try {
+      re = new RegExp(q, "i");
+    } catch (e) {
+      usage(`invalid --regex "${q}": ${e.message.replace(/^Invalid regular expression:\s*/, "")}`);
+    }
+  }
   const needle = q.toLowerCase();
   const hit = (t) => (re ? re.test(t) : String(t).toLowerCase().includes(needle));
   const { sessions } = await gather(pickAgents(o.agent), { archived: o.archived, subagents: o.subagents });

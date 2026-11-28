@@ -58,7 +58,8 @@ export function home(...parts) {
 
 export function tilde(p) {
   const h = process.env.SWITCHBOARD_USER_HOME || os.homedir();
-  return p && p.startsWith(h) ? `~${p.slice(h.length)}` : p;
+  // Only the home folder itself or something inside it: /Users/ann2 is not under /Users/ann.
+  return p && p.startsWith(h) && (p.length === h.length || /[\\/]/.test(p[h.length]) || /[\\/]$/.test(h)) ? `~${p.slice(h.length)}` : p;
 }
 
 // Common install locations that are often missing from a non-login PATH
@@ -177,7 +178,7 @@ export function canon(p) {
 }
 
 export function isTrue(v) {
-  return v === true || v === "true" || v === "1" || v === "yes" || v === "on";
+  return v === true || ["true", "1", "yes", "on"].includes(String(v).toLowerCase());
 }
 
 export function fmtDuration(ms) {

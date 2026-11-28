@@ -48,6 +48,19 @@ export const POLICY_KEYS = {
 
 export const SPEND = ["included", "any"];
 
+const BOOL_WORDS = ["true", "false", "yes", "no", "on", "off", "1", "0"];
+
+// What `policy set` accepts for each key, so a typo is refused when it is saved
+// instead of being stored and silently read as the default ("anyy" -> included,
+// "flase" -> true or false depending on the key). Returns a reason, or null.
+export function policyValueProblem(key, values) {
+  const kind = POLICY_KEYS[key];
+  if (kind === "bool" && !BOOL_WORDS.includes(String(values[0]).toLowerCase())) return `${key} must be true or false (got "${values[0]}")`;
+  if (kind === "number" && !(Number.isFinite(Number(values[0])) && Number(values[0]) > 0)) return `${key} must be a positive number (got "${values[0]}")`;
+  if (key === "spend" && !SPEND.includes(values[0])) return `spend must be one of: ${SPEND.join(", ")} (got "${values[0]}")`;
+  return null;
+}
+
 // Defaults favour "don't spend the expensive model on small work": Claude Code
 // as a sub-agent runs Sonnet unless the user or orchestrator says otherwise.
 const DEFAULTS = {

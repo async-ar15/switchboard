@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { sandbox, jobId } from "./helpers.mjs";
+import { sandbox, jobId, SB } from "./helpers.mjs";
 import { classifyError, retryHint } from "../skills/switchboard/scripts/lib/agents/common.mjs";
 
 const AGENTS = ["claude", "codex", "cursor", "opencode", "antigravity"];
@@ -252,4 +252,33 @@ test("error kinds: the messages agents really print map to one label each", () =
   for (const [text, kind] of cases) assert.equal(classifyError(text), kind, text);
   assert.equal(retryHint("You've hit your usage limit. Try again in 5 hours."), "Try again in 5 hours");
   assert.equal(retryHint("no hint here"), null);
+});
+
+test("wait and tail -f stop cleanly when the job is removed while they run", async () => {
+  const { spawn } = await import("node:child_process");
+  const s = sandbox();
+  const id = "cl-1129-aaaaaa";
+  const dir = path.join(s.home, ".switchboard", "jobs", id);
+  const makeJob = () => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "job.json"), JSON.stringify({ id, agent: "claude", mode: "ask", name: "x", scope: s.repo, createdAt: new Date().toISOString(), supervisorPid: process.pid }));
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ status: "running", startedAt: Date.now(), supervisorPid: process.pid }));
+  };
+  const watch = (args) =>
+    new Promise((resolve) => {
+      makeJob();
+      const child = spawn(process.execPath, [SB, ...args], { cwd: s.repo, env: s.env });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      child.on("close", (code) => resolve({ code, out }));
+      setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), 1500);
+    });
+  const w = await watch(["wait", id, "--quiet", "--timeout", "30"]);
+  assert.equal(w.code, 1, w.out);
+  assert.match(w.out, /was removed while waiting/);
+  assert.doesNotMatch(w.out, /TypeError|\n\s+at /);
+  const t = await watch(["tail", id, "-f"]);
+  assert.equal(t.code, 0, t.out);
+  assert.match(t.out, /was removed/);
 });

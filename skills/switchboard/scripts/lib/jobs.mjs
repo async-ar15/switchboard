@@ -652,6 +652,9 @@ export async function cmdWait(argv) {
   const seen = {};
   for (;;) {
     const states = ids.map(loadJob);
+    // `cleanup` (or the user) may delete a job while we wait on it.
+    const gone = ids.filter((_, i) => !states[i]);
+    if (gone.length) die(`job ${gone.join(", ")} was removed while waiting (cleanup deletes finished jobs)`);
     const finished = states.filter((j) => TERMINAL.has(j.state.status));
     for (const j of finished) {
       if (seen[j.id]) continue;
@@ -704,6 +707,7 @@ export async function cmdTail(argv) {
       }
     } catch {}
     const cur = loadJob(j.id);
+    if (!cur) return console.log(`--- ${j.id} was removed`);
     if (TERMINAL.has(cur.state.status)) return console.log(`--- ${cur.id} ${cur.state.status}`);
   }
 }

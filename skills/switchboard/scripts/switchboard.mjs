@@ -8,7 +8,7 @@
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { VERSION, JOBS, POLICY_KEYS, SPEND, loadConfig, setPolicy, unsetPolicy, setReadOnly, setSpend } from "./lib/config.mjs";
+import { VERSION, JOBS, POLICY_KEYS, SPEND, loadConfig, setPolicy, unsetPolicy, setReadOnly, setSpend, policyValueProblem } from "./lib/config.mjs";
 import { describePolicy } from "./lib/policy.mjs";
 import { agent as getAgent, allAgents, agentNames } from "./lib/agents/index.mjs";
 import { SbError, UsageError, die, usage, parseArgs, CLI } from "./lib/util.mjs";
@@ -40,6 +40,8 @@ function cmdPolicy(argv) {
   if (action === "set") {
     if (!values.length) usage(`usage: policy set ${a.name} ${key} <value>`);
     if (key === "effort" && a.efforts && !a.efforts.includes(values[0])) die(`${a.label} effort must be one of ${a.efforts.join(", ")}`);
+    const problem = policyValueProblem(key, values);
+    if (problem) die(problem);
     setPolicy(a.name, key, values);
   } else if (action === "unset") unsetPolicy(a.name, key);
   else usage("usage: policy [show] | policy set <agent> <key> <value...> | policy unset <agent> <key>");

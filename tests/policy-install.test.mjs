@@ -281,3 +281,26 @@ test("npx: a temporary Switchboard copy on PATH does not stop the links", () => 
   assert.doesNotMatch(r.stdout, /another .* command is on your PATH/);
   for (const n of ["sw", "switchboard"]) assert.ok(fs.lstatSync(path.join(s.home, ".local", "bin", n)).isSymbolicLink(), n);
 });
+
+test("policy set refuses values it would silently misread", () => {
+  const s = sandbox();
+  const cfg = path.join(s.home, ".switchboard", "config.json");
+  for (const [key, value, msg] of [
+    ["spend", "anyy", /spend must be one of: included, any/],
+    ["enabled", "flase", /enabled must be true or false/],
+    ["chooseModel", "nope", /chooseModel must be true or false/],
+    ["timeout", "abc", /timeout must be a positive number/],
+    ["timeout", "0", /timeout must be a positive number/],
+    ["timeout", "-5", /timeout must be a positive number/],
+  ]) {
+    const r = s.run(["policy", "set", "codex", key, value]);
+    assert.equal(r.status, 1, `${key}=${value}: ${r.stdout}`);
+    assert.match(r.stderr, msg);
+  }
+  assert.ok(!fs.existsSync(cfg) || !JSON.parse(fs.readFileSync(cfg, "utf8")).agents?.codex, "nothing was saved");
+  for (const [key, value] of [["spend", "any"], ["enabled", "false"], ["timeout", "600"], ["chooseModel", "FALSE"], ["chooseEffort", "Yes"]]) {
+    assert.equal(s.run(["policy", "set", "codex", key, value]).status, 0, `${key}=${value}`);
+  }
+  const saved = JSON.parse(fs.readFileSync(cfg, "utf8")).agents.codex;
+  assert.deepEqual(saved, { spend: "any", enabled: false, timeout: 600, chooseModel: false, chooseEffort: true }, "FALSE and Yes are read as written");
+});
