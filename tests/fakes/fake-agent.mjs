@@ -12,6 +12,9 @@ const log = (o) => process.env.FAKE_ARGS_LOG && fs.appendFileSync(process.env.FA
 log({ kind, args, simple: process.env.CLAUDE_CODE_SIMPLE || null, claudecode: process.env.CLAUDECODE || null, keys: Object.keys(process.env).filter((k) => /API_KEY|OAUTH_TOKEN|AUTH_TOKEN/.test(k)).sort() });
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Hindi, Chinese, emoji, and an accented Latin letter: 3-, 3-, 4- and 2-byte characters in UTF-8.
+// tests/jobs.test.mjs checks the job's answer against the same text.
+const UNICODE_ANSWER = "नमस्ते दुनिया · 你好世界 · 👋🏽 · café";
 
 // ---- side commands
 // OpenCode 2.x dropped `run --dir` and `--variant`; FAKE_OPENCODE_VERSION=1.x imitates the old CLI.
@@ -118,7 +121,17 @@ if (kind === "claude") {
     out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t2", name: "Write", input: { file_path: file, content: "x" } }] }, session_id: sid });
     out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "File created" }] }, session_id: sid });
   }
-  out({ type: "assistant", message: { content: [{ type: "text", text: `Done (${scenario}).\n\nREPORT\n- ok` }] }, session_id: sid });
+  if (scenario === "unicode") {
+    // Real CLIs write in pipe-sized chunks that can end mid-character. Send the
+    // answer's bytes in two writes, split inside a multi-byte character, with a
+    // pause so the reader sees two separate chunks.
+    const line = Buffer.from(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: UNICODE_ANSWER }] }, session_id: sid }) + "\n");
+    const cut = line.indexOf(Buffer.from("नमस्ते")) + 1; // one byte into a 3-byte character
+    process.stdout.write(line.subarray(0, cut));
+    await sleep(300);
+    process.stdout.write(line.subarray(cut));
+    await sleep(100);
+  } else out({ type: "assistant", message: { content: [{ type: "text", text: `Done (${scenario}).\n\nREPORT\n- ok` }] }, session_id: sid });
   out({ type: "result", subtype: "success", is_error: false, result: `Done (${scenario}).`, session_id: sid, total_cost_usd: 0.01, duration_ms: 5, usage: { input_tokens: 3, output_tokens: 4 } });
   process.exit(0);
 }

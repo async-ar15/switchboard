@@ -253,3 +253,16 @@ test("error kinds: the messages agents really print map to one label each", () =
   assert.equal(retryHint("You've hit your usage limit. Try again in 5 hours."), "Try again in 5 hours");
   assert.equal(retryHint("no hint here"), null);
 });
+
+test("a multi-byte character split across two output chunks reaches the answer intact", () => {
+  // Same text as UNICODE_ANSWER in tests/fakes/fake-agent.mjs, which sends it cut mid-character.
+  const expected = "नमस्ते दुनिया · 你好世界 · 👋🏽 · café";
+  const s = sandbox();
+  const r = s.run(["run", "claude", "--mode", "ask", "--wait", "--wait-timeout", "60", "SCENARIO:unicode"]);
+  assert.equal(r.status, 0, r.stderr);
+  const [job] = JSON.parse(s.run(["result", jobId(r.stdout), "--json"]).stdout);
+  assert.equal(job.state.status, "done", job.state.error);
+  assert.ok(!job.state.answer.includes("�"), `replacement character in: ${job.state.answer}`);
+  assert.equal(job.state.answer, expected);
+  assert.match(s.run(["result", jobId(r.stdout)]).stdout, /नमस्ते दुनिया · 你好世界/);
+});
