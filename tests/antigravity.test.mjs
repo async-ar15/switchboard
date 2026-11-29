@@ -20,7 +20,7 @@ test("antigravity: write runs sandboxed with .git protected; ask denies every wr
   assert.equal(ws.toolPermission, "proceed-in-sandbox");
   assert.equal(ws.enableTerminalSandbox, true);
   assert.equal(ws.agentMode, "accept-edits");
-  assert.ok(ws.permissions.deny.some((d) => /^write_file\(\/.*\/\.git\)$/.test(d)), "absolute .git path (agy rejects relative ones)");
+  assert.ok(ws.permissions.deny.some((d) => /^write_file\((\/|[A-Za-z]:[\\/]).*[\\/]\.git\)$/.test(d)), "absolute .git path (agy rejects relative ones)");
   assert.ok(ws.permissions.deny.includes("command(rm -rf)") && ws.permissions.allow.includes("command(git)"), "the user's own rules are not replaced");
 
   assert.equal(runAg(s, ["--mode", "ask", "SCENARIO:ok"]).status, 0);

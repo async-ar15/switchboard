@@ -79,7 +79,8 @@ const flag = (f) => {
 async function slowPart() {
   if (scenario !== "slow") return;
   const { spawn } = await import("node:child_process");
-  const c = spawn("sleep", ["60"], { stdio: "ignore" });
+  // A long-running grandchild (cancel must stop it too). node instead of `sleep`, which Windows lacks.
+  const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore", windowsHide: true });
   if (process.env.FAKE_CHILD_PID) fs.writeFileSync(process.env.FAKE_CHILD_PID, String(c.pid));
   await sleep(30000);
 }

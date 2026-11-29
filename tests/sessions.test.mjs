@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { sandbox, IDS, sqlite } from "./helpers.mjs";
+import { spawnSync } from "node:child_process";
+import { sandbox, IDS, sqlite, WIN } from "./helpers.mjs";
+
+// The sqlite3 command is preinstalled on macOS and CI's Ubuntu, but not on Windows.
+const hasSqlite3 = spawnSync(WIN ? "where" : "which", ["sqlite3"], { stdio: "ignore" }).status === 0;
 
 test("lists chats from every agent, newest first, with the right surface and title", () => {
   const s = sandbox();
@@ -48,7 +52,7 @@ test("show: Codex chat with commands, exit codes, edits, web search and the usag
   assert.match(one, /Add rate limiting to the API client/);
   assert.doesNotMatch(one, /in-app-browser-context/, "UI noise removed");
   assert.match(one, /\$ npm test  → exit 1/);
-  assert.match(one, /edit .*src\/rate\.ts/);
+  assert.match(one, /edit .*src[\\/]rate\.ts/);
   assert.match(one, /web token bucket algorithm → https:\/\/example\.invalid\/bucket/);
   assert.match(one, /Half done: the limiter compiles/, "AgentMessage parts of type Text are read");
   assert.match(one, /5-hour window: 100% used/);
@@ -111,7 +115,7 @@ test("handoff: every section, the limit hit, files as they are now", () => {
   assert.match(t, /5-hour window: 100% used/);
   assert.match(t, /Last error: You've hit your usage limit/);
   assert.match(t, /Commands that failed \(1\): `npm test`/);
-  assert.match(t, /src\/rate\.ts: uncommitted \(\?\?\)/, "file status checked per file, untracked folders expanded");
+  assert.match(t, /src[\\/]rate\.ts: uncommitted \(\?\?\)/, "file status checked per file, untracked folders expanded");
   assert.match(t, /branch main/);
   assert.match(t, /codex resume 01a18000/);
 });
@@ -152,7 +156,7 @@ test("rows still in a database's write-ahead log are read (OpenCode 2.x keeps ne
   try {
     writer.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
     writer.prepare("INSERT INTO session (id, project_id, parent_id, slug, directory, title, version, time_created, time_updated) VALUES (?, 'p1', NULL, 'x', ?, 'Fresh chat only in the WAL', '2.2.1', ?, ?)").run("ses_wal_only", s.repo, Date.now(), Date.now());
-    for (const mode of ["node", "cli"]) {
+    for (const mode of hasSqlite3 ? ["node", "cli"] : ["node"]) {
       const r = s.run(["sessions", "--agent", "opencode", "--all"], { env: mode === "cli" ? { SWITCHBOARD_SQLITE: "cli" } : {} });
       assert.match(r.stdout, /Fresh chat only in the WAL/, `${mode}: ${r.stdout}${r.stderr}`);
     }

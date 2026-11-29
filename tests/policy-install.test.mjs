@@ -3,7 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { sandbox, jobId } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
+import { sandbox, jobId, WIN } from "./helpers.mjs";
+
+const testsDir = path.dirname(fileURLToPath(import.meta.url));
 
 const startedModel = (out) => (out.match(/model=([^,)]+)/) || [])[1];
 
@@ -100,8 +103,8 @@ test("install puts one self-contained copy where each agent looks, then uninstal
   const s = sandbox();
   const dry = s.run(["install", "--dry-run"]);
   assert.equal(dry.status, 0, dry.stderr);
-  assert.match(dry.stdout, /\.claude\/skills\/switchboard .*Claude Code/);
-  assert.match(dry.stdout, /\.agents\/skills\/switchboard .*Codex/);
+  assert.match(dry.stdout, /\.claude[\\/]skills[\\/]switchboard .*Claude Code/);
+  assert.match(dry.stdout, /\.agents[\\/]skills[\\/]switchboard .*Codex/);
   assert.match(dry.stdout, /dry run/);
   assert.ok(!fs.existsSync(path.join(s.home, ".claude", "skills", "switchboard")));
 
@@ -122,7 +125,7 @@ test("install puts one self-contained copy where each agent looks, then uninstal
   const installed = path.join(s.home, ".claude", "skills", "switchboard", "scripts", "switchboard.mjs");
   const v = s.run(["--version"]);
   assert.equal(v.stdout.trim(), JSON.parse(fs.readFileSync(path.join(s.home, ".claude", "skills", "switchboard", ".switchboard-install.json"))).version);
-  assert.ok(fs.statSync(installed).mode & 0o100);
+  assert.ok(WIN || fs.statSync(installed).mode & 0o100, "executable bit (Windows has none)");
 
   const doc = JSON.parse(s.run(["doctor", "--json", "--no-auth"]).stdout);
   assert.ok(doc.agents.every((a) => a.skill.length), "every agent now sees the skill");
@@ -144,7 +147,7 @@ test("install works when run from inside node_modules (npx)", () => {
   const s = sandbox({ agents: ["codex"] });
   const pkg = path.join(s.root, "npx-cache", "node_modules", "switchboard-agents");
   fs.mkdirSync(pkg, { recursive: true });
-  fs.cpSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "skills"), path.join(pkg, "skills"), { recursive: true });
+  fs.cpSync(path.resolve(testsDir, "..", "skills"), path.join(pkg, "skills"), { recursive: true });
   const { spawnSync } = process.getBuiltinModule("node:child_process");
   const r = spawnSync(process.execPath, [path.join(pkg, "skills", "switchboard", "scripts", "switchboard.mjs"), "install"], { cwd: s.repo, env: s.env, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
@@ -160,13 +163,13 @@ test("a dry run writes nothing, not even Switchboard's own state; a real install
   assert.ok(!fs.existsSync(path.join(s.home, ".switchboard")), "dry run created ~/.switchboard");
   assert.equal(s.run(["install"]).status, 0);
   const marker = JSON.parse(fs.readFileSync(path.join(s.home, ".claude", "skills", "switchboard", ".switchboard-install.json")));
-  assert.equal(marker.source, path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "skills", "switchboard"));
+  assert.equal(marker.source, path.resolve(testsDir, "..", "skills", "switchboard"));
 });
 
 test("install only for named agents", () => {
   const s = sandbox();
   const r = s.run(["install", "--agents", "codex", "--dry-run"]);
-  assert.match(r.stdout, /\.agents\/skills\/switchboard/);
+  assert.match(r.stdout, /\.agents[\\/]skills[\\/]switchboard/);
   assert.doesNotMatch(r.stdout, /\.claude\/skills/);
 });
 
@@ -252,8 +255,9 @@ test("install leaves sw out when another sw command is on PATH; hints use sw onc
   fs.mkdirSync(path.join(s.home, ".local", "bin"), { recursive: true });
   const other = path.join(path.dirname(s.home), "other-bin");
   fs.mkdirSync(other);
-  fs.writeFileSync(path.join(other, "sw"), "#!/bin/sh\necho other\n", { mode: 0o755 });
-  const r = s.run(["install"], { env: { PATH: `${other}:${s.env.PATH}` } });
+  if (WIN) fs.writeFileSync(path.join(other, "sw.cmd"), "@echo other\r\n");
+  else fs.writeFileSync(path.join(other, "sw"), "#!/bin/sh\necho other\n", { mode: 0o755 });
+  const r = s.run(["install"], { env: { PATH: `${other}${path.delimiter}${s.env.PATH}` } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /another sw command is on your PATH/);
   assert.ok(!fs.existsSync(path.join(s.home, ".local", "bin", "sw")));
@@ -274,7 +278,7 @@ test("npx: a temporary Switchboard copy on PATH does not stop the links", () => 
   const npxBin = path.join(path.dirname(s.home), "npx-bin");
   const pkg = path.join(path.dirname(s.home), "npx-pkg");
   fs.mkdirSync(npxBin);
-  fs.cpSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "skills"), path.join(pkg, "skills"), { recursive: true });
+  fs.cpSync(path.resolve(testsDir, "..", "skills"), path.join(pkg, "skills"), { recursive: true });
   for (const n of ["sw", "switchboard"]) fs.symlinkSync(path.join(pkg, "skills", "switchboard", "scripts", "switchboard.mjs"), path.join(npxBin, n));
   const r = s.run(["install"], { env: { PATH: `${npxBin}:${s.env.PATH}` } });
   assert.equal(r.status, 0, r.stderr);
