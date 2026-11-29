@@ -500,9 +500,13 @@ export function cmdSupervise([id]) {
   }
 
   let buf = "";
+  // Decode as a stream: a chunk can end in the middle of a multi-byte
+  // character, and decoding each chunk on its own turns that character into
+  // U+FFFD. setEncoding keeps the partial bytes until the rest arrives.
+  child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
     events.write(chunk);
-    buf += chunk.toString("utf8");
+    buf += chunk;
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, nl).trim();
