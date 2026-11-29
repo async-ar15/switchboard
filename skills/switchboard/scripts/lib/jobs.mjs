@@ -30,7 +30,7 @@ import { snapshot, diffSnapshots, git, repoRoot, defaultBranch } from "./git.mjs
 import { agent as getAgent, agentNames } from "./agents/index.mjs";
 import {
   die, usage, readJSON, writeJSON, parseArgs, readStdin, pidAlive, realPath,
-  fmtDuration, clock, oneLine, SbError, childEnv, canon, CLI, CLI_ON_PATH,
+  fmtDuration, clock, oneLine, SbError, childEnv, canon, launcher, CLI, CLI_ON_PATH,
 } from "./util.mjs";
 
 export const TERMINAL = new Set(["done", "failed", "cancelled", "timeout", "lost"]);
@@ -294,7 +294,7 @@ export async function cmdRun(argv, extra = {}) {
   writeJSON(path.join(dir, "job.json"), job);
   writeJSON(path.join(dir, "state.json"), { status: "starting", startedAt: Date.now() });
 
-  const sup = spawn(process.execPath, [SCRIPT, "__supervise", id], { detached: true, stdio: "ignore", cwd, env: process.env });
+  const sup = spawn(process.execPath, [SCRIPT, "__supervise", id], { detached: true, stdio: "ignore", cwd, env: process.env, windowsHide: true });
   job.supervisorPid = sup.pid;
   writeJSON(path.join(dir, "job.json"), job);
   sup.unref();
@@ -478,18 +478,25 @@ export function cmdSupervise([id]) {
   };
 
   let spec;
+  let start;
   try {
     spec = adapter.buildRun({ ...job, cwd: workdir, addDirs }, promptText);
+    start = launcher(spec.bin, spec.args); // Windows: a .cmd launcher becomes the program it runs
   } catch (e) {
     return fail(e.message);
   }
   const parser = adapter.parser(ctx);
 
-  child = spawn(spec.bin, spec.args, {
+  child = spawn(start.cmd, start.args, {
     cwd: workdir,
     stdio: [spec.stdin != null ? "pipe" : "ignore", "pipe", "pipe"],
     env: childEnv({ ...(spec.env || {}), SWITCHBOARD_JOB: id }, adapter.name),
-    detached: true, // own process group, so cancel/timeout also stops what the agent started
+    // Elsewhere: its own process group, so cancel/timeout also stops what the agent
+    // started. Windows has no process groups, and a detached child there has no
+    // console, so every command the agent runs would open a new window. Instead
+    // it gets a hidden console its own commands share.
+    detached: process.platform !== "win32",
+    windowsHide: true,
   });
   state.agentPid = child.pid;
   state.argv = [path.basename(spec.bin), ...spec.args.map((a) => (a === promptText ? "<prompt>" : a))];

@@ -92,7 +92,7 @@ export function cmdDoctor(argv) {
     table(
       rows.map((r) => [
         r.label,
-        r.bin ? `${path.basename(r.bin)} ${r.version || ""}`.trim() : "not installed",
+        r.bin ? `${path.basename(r.bin).replace(/\.(cmd|bat|exe|com)$/i, "")} ${r.version || ""}`.trim() : "not installed",
         r.bin ? `${mark(r.login.ok)}` : "-",
         r.desktop ? "yes" : "-",
         storeText(r.stores),

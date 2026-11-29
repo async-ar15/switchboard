@@ -6,7 +6,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 export function git(cwd, args, opts = {}) {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
+  // windowsHide: the job supervisor runs without a console on Windows, so a git
+  // started from it would otherwise open a window of its own.
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...opts });
   return r.status === 0 ? r.stdout : null;
 }
 
