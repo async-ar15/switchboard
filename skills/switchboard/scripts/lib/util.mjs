@@ -65,21 +65,79 @@ export function tilde(p) {
 // (agents run tool commands in shells that may not source the user's rc files).
 const EXTRA_BIN_DIRS = [".local/bin", ".opencode/bin", ".bun/bin", ".npm-global/bin", ".cursor/bin"];
 
+const WIN = process.platform === "win32";
+
+// On Windows a command runs through one of the PATHEXT extensions (claude.cmd,
+// agy.exe); a file without one, such as the sh script npm also writes next to
+// claude.cmd, cannot be started. A name that already has an extension is used as is.
+function exeNames(bin) {
+  if (!WIN || path.extname(bin)) return [bin];
+  const exts = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  return exts.map((e) => bin + e.toLowerCase());
+}
+
+const isFile = (p) => {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
 export function which(bin) {
   if (!bin) return null;
-  if (bin.includes("/")) return exists(bin) ? bin : null;
+  if (bin.includes("/") || (WIN && (bin.includes("\\") || path.isAbsolute(bin)))) return exeNames(bin).find(isFile) || null;
   const dirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
   if (!process.env.SWITCHBOARD_STRICT_PATH) {
     dirs.push(...EXTRA_BIN_DIRS.map((d) => home(d)), "/opt/homebrew/bin", "/usr/local/bin");
   }
   for (const dir of dirs) {
-    const p = path.join(dir, bin);
-    try {
-      fs.accessSync(p, fs.constants.X_OK);
-      if (fs.statSync(p).isFile()) return p;
-    } catch {}
+    for (const name of exeNames(bin)) {
+      const p = path.join(dir, name);
+      if (isFile(p)) return p;
+    }
   }
   return null;
+}
+
+// What to actually start for a CLI path. Elsewhere that is the path itself. On
+// Windows, Node refuses to start a .cmd/.bat without a shell (EINVAL), and a
+// shell would re-parse the arguments, which include the task text for some
+// agents. So read the launcher script npm (or a user) wrote, find the program it
+// runs, and start that directly: an .exe as is, a .js file with this Node.
+export function launcher(bin, args = []) {
+  if (!WIN) return { cmd: bin, args };
+  const ext = path.extname(bin).toLowerCase();
+  if ([".js", ".mjs", ".cjs"].includes(ext)) return { cmd: process.execPath, args: [bin, ...args] };
+  if (ext !== ".cmd" && ext !== ".bat") return { cmd: bin, args };
+  const target = cmdTarget(bin);
+  if (!target)
+    die(`cannot start ${bin} safely: it is a ${ext} script that does not name the program it runs. Point Switchboard at that program (an .exe or .js file): ${CLI} policy set <agent> bin <path>`);
+  return launcher(target, args);
+}
+
+// The program a .cmd launcher runs: the last quoted "%dp0%\..." (or "%~dp0\...")
+// path to an .exe or .js file, skipping a bundled node.exe. npm's cmd-shim writes
+// that form, e.g.  "%dp0%\node_modules\@openai\codex\bin\codex.js" %*
+export function cmdTarget(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  const quoted = [...text.matchAll(/"((?:%~dp0|%dp0%)[^"]*?\.(?:exe|js|mjs|cjs))"/gi)].map((m) => m[1]);
+  const prog = quoted.filter((q) => !/[\\/]node\.exe$/i.test(q)).pop();
+  if (!prog) return null;
+  // The script writes Windows separators; split on both so this also works where `\` is not one.
+  const p = path.join(path.dirname(file), ...prog.replace(/^(?:%~dp0|%dp0%)[\\/]?/i, "").split(/[\\/]/));
+  // Exists is enough: a .js file is run by node and needs no execute bit.
+  try {
+    return fs.statSync(p).isFile() ? p : null;
+  } catch {
+    return null;
+  }
 }
 
 // Environment for a child agent process. When Switchboard itself runs inside a
@@ -125,13 +183,20 @@ export function childEnv(extra = {}, forAgent = null) {
 
 // spawnSync with sane defaults; never throws, returns { ok, code, out, err }.
 export function run(bin, args, opts = {}) {
-  const r = spawnSync(bin, args, {
+  let l;
+  try {
+    l = launcher(bin, args);
+  } catch (e) {
+    return { ok: false, code: null, out: "", err: e.message };
+  }
+  const r = spawnSync(l.cmd, l.args, {
     encoding: "utf8",
     timeout: opts.timeout ?? 30000,
     maxBuffer: 64 * 1024 * 1024,
     input: opts.input,
     cwd: opts.cwd,
     env: opts.env || childEnv(),
+    windowsHide: true, // no console window when the caller has none (the job supervisor)
   });
   return {
     ok: r.status === 0,
@@ -305,7 +370,7 @@ export function readText(file) {
   if (!file.endsWith(".zst")) return fs.readFileSync(file, "utf8");
   const buf = fs.readFileSync(file);
   if (typeof zlib.zstdDecompressSync === "function") return zlib.zstdDecompressSync(buf).toString("utf8");
-  const r = spawnSync("zstd", ["-dc"], { input: buf, maxBuffer: 512 * 1024 * 1024 });
+  const r = spawnSync("zstd", ["-dc"], { input: buf, maxBuffer: 512 * 1024 * 1024, windowsHide: true });
   if (r.status === 0) return r.stdout.toString("utf8");
   die(`cannot read ${file}: needs Node 22.15+ or the zstd command`);
 }

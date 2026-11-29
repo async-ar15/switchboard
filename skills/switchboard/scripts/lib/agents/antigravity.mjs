@@ -9,6 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { home, which, run, readJSON, writeJSON, mtime, toMs, cmpVersion, oneLine, stripAnsi, die, exists, CLI } from "../util.mjs";
 import { SB_HOME, policyFor } from "../config.mjs";
 import { query } from "../sqlite.mjs";
@@ -238,7 +239,9 @@ async function loadSteps(file) {
 
 const fromUri = (u) => {
   try {
-    return u?.startsWith("file://") ? decodeURIComponent(new URL(u).pathname) : u || null;
+    // fileURLToPath, not URL.pathname: on Windows the app stores file:///C:/Users/...,
+    // whose pathname is /C:/Users/... (not a path), and file://wsl.localhost/... for WSL.
+    return u?.startsWith("file://") ? fileURLToPath(u) : u || null;
   } catch {
     return null;
   }
