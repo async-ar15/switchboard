@@ -5,11 +5,38 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SB = path.join(here, "..", "skills", "switchboard", "scripts", "switchboard.mjs");
 const FAKE = path.join(here, "fakes", "fake-agent.mjs");
+export const WIN = process.platform === "win32";
+
+// System tools the CLI needs besides the fakes: git everywhere, plus on Windows
+// the folders holding git.exe and (if installed) sqlite3.exe, and System32 (there
+// is no /usr/bin). sqlite3 must be visible to the child process, or the tests that
+// force the sqlite3 command would fail on a machine that does have it.
+const systemDirs = () => {
+  if (!WIN) return ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const dirOf = (tool) => {
+    const hit = spawnSync("where", [tool], { encoding: "utf8" }).stdout.split(/\r?\n/).find(Boolean);
+    return hit && path.dirname(hit);
+  };
+  return [dirOf("git"), dirOf("sqlite3"), path.join(process.env.SystemRoot || "C:\\Windows", "System32")].filter(Boolean);
+};
+
+// A fake CLI named `name` that runs fake-agent.mjs as `kind`. Elsewhere a sh
+// script; on Windows the npm-style pair Switchboard really meets there: a .cmd
+// launcher naming a .mjs file, which Switchboard starts with node directly.
+function writeFake(bin, name, kind) {
+  if (!WIN) {
+    w(path.join(bin, name), `#!/bin/sh\nFAKE_KIND=${kind} exec "${process.execPath}" "${FAKE}" "$@"\n`);
+    fs.chmodSync(path.join(bin, name), 0o755);
+    return;
+  }
+  w(path.join(bin, `${name}.mjs`), `process.env.FAKE_KIND = ${JSON.stringify(kind)};\nawait import(${JSON.stringify(pathToFileURL(FAKE).href)});\n`);
+  w(path.join(bin, `${name}.cmd`), `@ECHO off\r\n"${process.execPath}" "%~dp0\\${name}.mjs" %*\r\n`);
+}
 
 export let sqlite = null;
 try {
@@ -71,8 +98,7 @@ export function sandbox({ agents = ["claude", "codex", "cursor", "opencode", "an
 
   for (const k of agents) {
     const name = { claude: "claude", codex: "codex", cursor: "cursor-agent", opencode: "opencode", antigravity: "agy" }[k];
-    w(path.join(bin, name), `#!/bin/sh\nFAKE_KIND=${k} exec "${process.execPath}" "${FAKE}" "$@"\n`);
-    fs.chmodSync(path.join(bin, name), 0o755);
+    writeFake(bin, name, k);
   }
   const t0 = Date.parse("2026-10-29T10:00:00Z");
   const iso = (m) => new Date(t0 + m * 60000).toISOString();
@@ -178,7 +204,7 @@ export function sandbox({ agents = ["claude", "codex", "cursor", "opencode", "an
     db.close();
     const idx = new sqlite.DatabaseSync(path.join(agDir, "conversation_summaries.db"));
     idx.exec("CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text, preview text, step_count integer, last_modified_time datetime, workspace_uris text, status text, source text, parent_conversation_id text NOT NULL DEFAULT '')");
-    idx.prepare("INSERT INTO conversation_summaries VALUES (?, 'Upload client retries', 'Upload client retries', 5, ?, ?, 'CASCADE_RUN_STATUS_IDLE', '', '')").run(IDS.antigravity, new Date(t0 + 33 * 60000).toISOString().replace("T", " ").replace("Z", "+00:00"), JSON.stringify([`file://${repo}`]));
+    idx.prepare("INSERT INTO conversation_summaries VALUES (?, 'Upload client retries', 'Upload client retries', 5, ?, ?, 'CASCADE_RUN_STATUS_IDLE', '', '')").run(IDS.antigravity, new Date(t0 + 33 * 60000).toISOString().replace("T", " ").replace("Z", "+00:00"), JSON.stringify([pathToFileURL(repo).href]));
     idx.prepare("INSERT INTO conversation_summaries VALUES ('33333333-cccc-4ccc-8ccc-0000000000ff', 'A subagent run', '', 1, ?, '[]', '', '', ?)").run(new Date(t0).toISOString(), IDS.antigravity);
     idx.close();
   }
@@ -189,7 +215,7 @@ export function sandbox({ agents = ["claude", "codex", "cursor", "opencode", "an
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|CODEX|CURSOR|OPENCODE|SWITCHBOARD|ANTHROPIC|AGY_|GEMINI)/.test(k))),
     // Only the fakes, node, and system tools: real agent CLIs on this machine must not leak in.
-    PATH: [bin, path.dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(path.delimiter),
+    PATH: [bin, path.dirname(process.execPath), ...systemDirs()].join(path.delimiter),
     SWITCHBOARD_STRICT_PATH: "1",
     SWITCHBOARD_USER_HOME: home,
     SWITCHBOARD_HOME: path.join(home, ".switchboard"),

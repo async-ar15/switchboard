@@ -8,7 +8,11 @@ import crypto from "node:crypto";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { sandbox, SB } from "./helpers.mjs";
+import { sandbox, SB, WIN } from "./helpers.mjs";
+
+// The fake Bot runs reply_command the way Grok Bot does on the user's Mac: in a
+// POSIX shell. Grok Bot setup is macOS-only (Keychain), so these skip on Windows.
+const NEEDS_SH = WIN && "the fake Bot runs reply_command in /bin/sh; Grok Bot is macOS-only";
 
 const KEY = "test-key-not-real-0123";
 
@@ -48,7 +52,7 @@ function runAsync(s, args, env = {}) {
 // Never touch the real Keychain from tests.
 const setup = () => ({ SWITCHBOARD_KEYCHAIN: "off" });
 
-test("send posts the payload with a Bearer key and prints the reply", async () => {
+test("send posts the payload with a Bearer key and prints the reply", { skip: NEEDS_SH }, async () => {
   const s = sandbox();
   const bot = await fakeGrokBot();
   try {
@@ -189,7 +193,7 @@ test("extractUrl picks the webhook URL out of a pasted sentence", async () => {
   assert.equal(extractUrl("no url here"), "");
 });
 
-test("test sends a ping and prints the reply; instructions ask the Bot to create the routine", async () => {
+test("test sends a ping and prints the reply; instructions ask the Bot to create the routine", { skip: NEEDS_SH }, async () => {
   const s = sandbox();
   const bot = await fakeGrokBot({ reply: () => "pong" });
   try {
