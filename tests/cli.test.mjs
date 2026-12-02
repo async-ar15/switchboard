@@ -64,3 +64,31 @@ test("FORCE_COLOR styles output; NO_COLOR wins over a terminal", () => {
   assert.match(s.run(["--help"], { env: { FORCE_COLOR: "1" } }).stdout, ANSI);
   assert.doesNotMatch(s.run(["--help"], { env: { NO_COLOR: "1" } }).stdout, ANSI);
 });
+
+test("sessions search --regex with an invalid pattern is a usage error, not a stack trace", () => {
+  const s = sandbox();
+  const r = s.run(["sessions", "search", "--regex", "("]);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /invalid --regex "\("/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /, "no stack trace");
+  const ok = s.run(["sessions", "search", "--regex", "limit(er)?", "--agent", "codex"]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /codex:/, "a valid pattern still finds the chat");
+});
+
+test("tilde only shortens the home folder and paths inside it", async () => {
+  const { tilde } = await import("../skills/switchboard/scripts/lib/util.mjs");
+  const saved = process.env.SWITCHBOARD_USER_HOME;
+  try {
+    for (const [home, sep] of [["/Users/ann", "/"], ["C:\\Users\\ann", "\\"]]) {
+      process.env.SWITCHBOARD_USER_HOME = home;
+      assert.equal(tilde(home), "~");
+      assert.equal(tilde(`${home}${sep}proj`), `~${sep}proj`);
+      assert.equal(tilde(`${home}2${sep}proj`), `${home}2${sep}proj`, "a different folder that starts with the same letters");
+      assert.equal(tilde(`${home}-old`), `${home}-old`);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.SWITCHBOARD_USER_HOME;
+    else process.env.SWITCHBOARD_USER_HOME = saved;
+  }
+});

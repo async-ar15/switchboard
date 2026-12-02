@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Switchboard: let coding agents on one machine read each other's chats and
-// use each other as sub-agents. Claude Code, Codex, Cursor, and OpenCode.
+// use each other as sub-agents. Claude Code, Codex, Cursor, OpenCode, and Antigravity.
 //
-// Zero dependencies. Node 18+ (Node 22.13+ reads Cursor's and OpenCode's
-// databases without the sqlite3 command). State lives in ~/.switchboard
+// Zero dependencies. Node 18+ (Node 22.13+ reads Cursor's, OpenCode's and
+// Antigravity's databases without the sqlite3 command). State lives in ~/.switchboard
 // (override with SWITCHBOARD_HOME).
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { VERSION, JOBS, POLICY_KEYS, SPEND, loadConfig, setPolicy, unsetPolicy, setReadOnly, setSpend } from "./lib/config.mjs";
+import { VERSION, JOBS, POLICY_KEYS, SPEND, loadConfig, setPolicy, unsetPolicy, setReadOnly, setSpend, policyValueProblem } from "./lib/config.mjs";
 import { describePolicy } from "./lib/policy.mjs";
 import { agent as getAgent, allAgents, agentNames } from "./lib/agents/index.mjs";
 import { SbError, UsageError, die, usage, parseArgs, CLI } from "./lib/util.mjs";
@@ -40,6 +40,8 @@ function cmdPolicy(argv) {
   if (action === "set") {
     if (!values.length) usage(`usage: policy set ${a.name} ${key} <value>`);
     if (key === "effort" && a.efforts && !a.efforts.includes(values[0])) die(`${a.label} effort must be one of ${a.efforts.join(", ")}`);
+    const problem = policyValueProblem(key, values);
+    if (problem) die(problem);
     setPolicy(a.name, key, values);
   } else if (action === "unset") unsetPolicy(a.name, key);
   else usage("usage: policy [show] | policy set <agent> <key> <value...> | policy unset <agent> <key>");

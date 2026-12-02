@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "switchboard",
-      "description": "Continue another agent's chat (Claude Code, Codex, Cursor, OpenCode) and delegate work to them as background sub-agents under your model policy.",
+      "description": "Continue another agent's chat (Claude Code, Codex, Cursor, OpenCode, Antigravity) and delegate work to them as background sub-agents under your model policy.",
       "version": "0.2.4",
       "source": "./",
       "category": "development"
